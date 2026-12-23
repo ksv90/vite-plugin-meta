@@ -134,18 +134,19 @@ export default class MetaPlugin {
 		await Promise.all(jobs);
 	}
 
-	private async imagesConversionProcess(): Promise<void> {
+	private async imagesConversionProcess(sources: ReadonlyMap<string, string>): Promise<void> {
 		const { storageDir, losslessImages, prefixes = [], quality, convertLog, fileChangeLog } = this.option;
 		const patterns = losslessImages?.map((folderPath) => new RegExp(folderPath)) ?? [];
 		const jobs = this.imagesFiles.map(async (imagePath) => {
 			try {
-				const fileHash = await makeHash(imagePath);
+				const source = sources.get(imagePath) ?? imagePath;
+				const fileHash = await makeHash(source);
 				const forwardSepImagePath = imagePath.replace(/\\/g, '/');
 				if (convertLog) console.log(imagePath, this.filesHash[imagePath], fileHash);
 				if (this.filesHash[imagePath] === fileHash) return;
 				if (fileChangeLog) fileLog(`file conversion "${imagePath}" started`);
 				const lossless = patterns.some((pattern) => pattern.test(forwardSepImagePath));
-				await convertImage(imagePath, storageDir, prefixes, lossless, quality, this.publicDir);
+				await convertImage(imagePath, storageDir, prefixes, lossless, quality, this.publicDir, source);
 				if (fileChangeLog) fileLog('add', imagePath);
 				this.filesHash[imagePath] = fileHash;
 			} catch (err) {
@@ -277,11 +278,17 @@ export default class MetaPlugin {
 		await Promise.all(jobs);
 	}
 
-	public async convertProcess(publicDir: string): Promise<void> {
+	public async convertProcess(publicDir: string, assets: ReadonlyMap<string, string> = new Map()): Promise<void> {
 		this.selectFiles(publicDir);
+		const sources = new Map<string, string>();
+		for (const [key, file] of assets) {
+			const imagePath = path.join(publicDir, key);
+			sources.set(imagePath, file);
+			this.imagesFiles.push(imagePath);
+		}
 		await this.loadHashes();
 		await this.checkFiles();
-		await this.imagesConversionProcess();
+		await this.imagesConversionProcess(sources);
 		await this.soundsConversionProcess();
 		await this.animationConversionProcess();
 		await this.videoConversionProcess();

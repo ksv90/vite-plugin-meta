@@ -104,14 +104,15 @@ export async function convertImage(
 	prefixes: readonly number[],
 	lossless = false,
 	quality?: number,
-	sourceRoot?: string
+	sourceRoot?: string,
+	source = imagePath
 ): Promise<void> {
 	const ext = extname(imagePath);
 	const newPath = replaceRoot(imagePath, storageDir, sep, sourceRoot);
 
 	checkDir(dirname(newPath));
 
-	const factory = sharp(imagePath);
+	const factory = sharp(source);
 	const { width = 0, height = 0 } = await factory.metadata();
 
 	let streams = prefixes.flatMap((prefixKey) =>

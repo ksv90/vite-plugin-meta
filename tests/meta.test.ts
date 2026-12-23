@@ -172,3 +172,54 @@ test('metadata generation errors reject the production build', async (context) =
     logLevel: 'silent',
   }), /\[vite-plugin-meta\]/);
 });
+
+test('serves and converts only selected package images under the game base', async (context) => {
+  const root = await fixture(context);
+  const pkg = path.join(root, 'node_modules/@test/ui');
+  const group = '@test/ui/fugaso';
+  const file = 'flags/en.png';
+  const source = path.join(pkg, 'assets/fugaso', file);
+  const key = `packages/${group}/${file}`;
+  await mkdir(path.dirname(source), { recursive: true });
+  await mkdir(path.join(pkg, 'assets/other'));
+  await mkdir(path.join(root, 'public'));
+  await writeFile(path.join(root, 'index.html'), '<!doctype html><title>Game</title>');
+  await writeFile(path.join(pkg, 'package.json'), JSON.stringify({ name: '@test/ui', exports: { './package.json': './package.json' } }));
+  await writeFile(path.join(pkg, 'assets/other/skip.png'), 'not an image');
+  const image = (width: number) => sharp({ create: { width, height: 8, channels: 4, background: 'red' } }).png().toFile(source);
+  await image(12);
+  const options = { audioDuration: false, packageAssets: [group], prefixes: [0.75, 1], storageDir: 'cache' };
+  const config = { root, base: '/game/', configFile: false, logLevel: 'silent' } as const;
+  const server = await createServer({
+    ...config, plugins: [metaPlugin(options)], server: { host: '127.0.0.1', port: 0 },
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  context.after(() => server.close());
+  await server.listen();
+  const address = server.httpServer?.address();
+  assert.ok(address && typeof address !== 'string');
+  const url = `http://127.0.0.1:${address.port}/game/${key}?v=dev`;
+  const response = await fetch(url);
+  assert.equal(response.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile(source));
+  const output = path.join(root, 'dist', key);
+  for (const width of [12, 12, 16]) {
+    if (width === 16) await image(width);
+    await build({ ...config, plugins: [metaPlugin(options)] });
+    for (const format of ['png', 'webp', 'avif']) {
+      for (const scale of options.prefixes) {
+        const variant = output.replace('.png', `@${scale}x.${format}`);
+        const metadata = await sharp(variant).metadata();
+        assert.equal(metadata.width, width * scale);
+      }
+    }
+    await assert.rejects(access(output));
+    await assert.rejects(access(path.join(root, 'dist/packages/@test/ui/other')));
+    await assert.rejects(access(path.join(root, 'public/packages')));
+  }
+  await build({ ...config, plugins: [metaPlugin({ ...options, convert: false })] });
+  assert.deepEqual(await readFile(output), await readFile(source));
+  await mkdir(path.dirname(path.join(root, 'public', key)), { recursive: true });
+  await writeFile(path.join(root, 'public', key), 'game image');
+  await assert.rejects(build({ ...config, plugins: [metaPlugin(options)] }), /conflicts with public/);
+});
