@@ -1,9 +1,12 @@
+import path from 'node:path';
 import process from 'node:process';
 
+import { resolvePackageAssets } from './package-assets';
 import MetaPlugin from './MetaPlugin';
 import { Names } from './types';
 
 const enum Flags {
+	packageAssets = '--packageAssets',
 	storageDir = '--storageDir',
 	publicDir = '--publicDir',
 	configName = '--config',
@@ -44,7 +47,7 @@ const rawQuality = getParameter(Flags.quality);
 const rawPrefixes = getParameter(Flags.prefixes);
 
 const plugin = new MetaPlugin({
-	storageDir: getParameter(Flags.storageDir) ?? Names.storageDir,
+	storageDir: path.resolve(getParameter(Flags.storageDir) ?? Names.storageDir),
 	hashConfigName: getParameter(Flags.configName) ?? Names.hashConfigName,
 	imageExt: rawImageExt ?? void 0,
 	soundExt: rawSoundExt ?? void 0,
@@ -60,8 +63,11 @@ const plugin = new MetaPlugin({
 	prefixes: rawPrefixes ? rawPrefixes.split(SEPARATOR).map(Number) : void 0,
 });
 
-const publicDir = getParameter(Flags.publicDir) ?? Names.publicDir;
-plugin.convertProcess(publicDir).catch((err: unknown) => {
-	console.error(String(err));
-	process.exit(1);
-});
+const publicDir = path.resolve(getParameter(Flags.publicDir) ?? Names.publicDir);
+const groups = getParameter(Flags.packageAssets)?.split(SEPARATOR).map(strTrim) ?? [];
+resolvePackageAssets(process.cwd(), publicDir, groups)
+	.then((assets) => plugin.convertProcess(publicDir, assets))
+	.catch((err: unknown) => {
+		console.error(String(err));
+		process.exit(1);
+	});

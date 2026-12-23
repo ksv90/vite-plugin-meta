@@ -1,8 +1,11 @@
+import { createReadStream } from 'node:fs';
+import { copyFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 
 import type { Logger, PluginOption } from 'vite';
 
+import { resolvePackageAssets } from './package-assets';
 import MetaPlugin from './MetaPlugin';
 import { type MetaPluginOption, Names } from './types';
 import { buildError, greenText } from './utils';
@@ -20,14 +23,16 @@ function createError(err: unknown): Error {
 }
 
 type MetaPluginConfig = Partial<MetaPluginOption> & {
+  readonly packageAssets?: readonly string[];
   readonly convert?: boolean;
   readonly audioDuration?: boolean;
 };
 
 const metaPlugin = (pluginConfig: MetaPluginConfig = {}): PluginOption => {
-  const { convert = true, audioDuration = true, ...options } = pluginConfig;
+  const { packageAssets = [], convert = true, audioDuration = true, ...options } = pluginConfig;
   let plugin: MetaPlugin;
   let config: PluginConfig;
+  let assets = new Map<string, string>();
 
   return {
     name: 'vite-plugin-meta',
@@ -38,6 +43,8 @@ const metaPlugin = (pluginConfig: MetaPluginConfig = {}): PluginOption => {
         outDir: path.resolve(viteConfig.root, viteConfig.build.outDir),
         publicDir: viteConfig.publicDir,
       };
+      if (packageAssets.length && !config.publicDir) throw new Error('Package assets require a public directory');
+      assets = await resolvePackageAssets(viteConfig.root, config.publicDir, packageAssets);
       plugin = new MetaPlugin({
         version: process.env['GAME_VERSION'],
         ...options,
@@ -54,12 +61,29 @@ const metaPlugin = (pluginConfig: MetaPluginConfig = {}): PluginOption => {
       }
     },
 
+    configureServer(server) {
+      if (!assets.size) return;
+      server.middlewares.use((req, res, next) => {
+        const url = req.url?.split('?')[0];
+        if (!url?.startsWith(server.config.base)) return next();
+        const file = assets.get(url.slice(server.config.base.length));
+        if (!file) return next();
+        res.setHeader('Content-Type', 'image/png');
+        createReadStream(file).on('error', next).pipe(res);
+      });
+    },
+
     async closeBundle() {
       if (config.command !== 'build') return;
       const { logger, outDir } = config;
       logger.info('\n' + greenText('Metaprocesses started'));
       try {
-        if (convert && config.publicDir) await plugin.convertProcess(config.publicDir);
+        for (const [key, source] of assets) {
+          const target = path.join(outDir, key);
+          await mkdir(path.dirname(target), { recursive: true });
+          await copyFile(source, target);
+        }
+        if (convert && config.publicDir) await plugin.convertProcess(config.publicDir, assets);
         plugin.selectFiles(outDir);
         if (audioDuration) await plugin.audioDurationProcess();
         if (convert) await plugin.transferProcess();
