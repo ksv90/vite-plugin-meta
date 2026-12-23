@@ -1,5 +1,13 @@
 # @releaseband/vite-plugin-meta
 
+## [0.2.0](https://github.com/ksv90/vite-plugin-meta/compare/v0.1.5...v0.2.0) (2026-12-23)
+
+
+### Features
+
+* serve and convert image groups from installed packages ([4d5995c](https://github.com/ksv90/vite-plugin-meta/commit/4d5995c7991bfd42b40bbd35285730c327d513df))
+* serve and convert image groups from installed packages ([d5e8e1d](https://github.com/ksv90/vite-plugin-meta/commit/d5e8e1dc972e3c6250b5120f4b19b810e2550398))
+
 ## [0.1.5](https://github.com/ksv90/vite-plugin-meta/compare/v0.1.4...v0.1.5) (2026-10-21)
 
 
